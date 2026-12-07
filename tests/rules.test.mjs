@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {normalize,matches,rank,common} from '../lib/rules.mjs';
+test('acentos e títulos incompletos',()=>{assert.equal(normalize('Coração'),'coracao');assert.ok(matches('Despertar da Lua Caída','Despertar da Lua'))});
+test('ranking só pendentes, uma leitora por obra',()=>{const data={books:[{id:'a',title:'A'}],entries:[{book_id:'a',member_id:'m',status:'pendente'},{book_id:'a',member_id:'m',status:'lendo'},{book_id:'a',member_id:'n',status:'lido'}]};assert.equal(rank(data)[0].count,1);assert.equal(common(data,'m','n').length,0)});
+test('limiar superior a oito',()=>{const data={books:[{id:'a',title:'A'}],entries:Array.from({length:9},(_,i)=>({book_id:'a',member_id:String(i),status:'pendente'}))};assert.equal(rank(data).filter(b=>b.count>8).length,1);data.entries[0].status='lido';assert.equal(rank(data).filter(b=>b.count>8).length,0)});
