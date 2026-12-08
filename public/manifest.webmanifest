@@ -1,1 +1,28 @@
-{"name":"Estantes das Darlings 2027","short_name":"Darlings","start_url":"/","display":"standalone","background_color":"#f7f0e4","theme_color":"#68162d","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
+{
+  "name": "Estantes das Darlings",
+  "short_name": "Darlings",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5e5d0",
+  "theme_color": "#641522",
+  "icons": [
+    {
+      "src": "/icon-192-v2.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512-v2.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512-v2.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
