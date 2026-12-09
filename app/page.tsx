@@ -5,26 +5,6 @@ import PhotoPicker from '../components/PhotoPicker';
 type ManagedMember={id:string;name:string;active:boolean};
 const removedMessage='Seu acesso às Darlings foi removido. Fale com a representante.';
 const labels=['Minha Estante','Estante das Darlings','Mapa das Estantes'];
-// Standard uncompressed ZIP; UTF-8 file names, CRC32, and central directory.
-function makeCoverZip(files:{name:string;bytes:Uint8Array}[]):Blob{
- const encoder=new TextEncoder(),parts:ArrayBuffer[]=[],central:ArrayBuffer[]=[];
- const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
- let offset=0,centralSize=0;
- for(const file of files){
-  const name=encoder.encode(file.name),bytes=file.bytes;
-  let crc=0xffffffff;for(const value of bytes)crc=crcTable[(crc^value)&255]^(crc>>>8);crc=(crc^0xffffffff)>>>0;
-  const local=new Uint8Array(30+name.length),l=new DataView(local.buffer);
-  l.setUint32(0,0x04034b50,true);l.setUint16(4,20,true);l.setUint16(6,0x0800,true);l.setUint16(12,33,true);l.setUint32(14,crc,true);l.setUint32(18,bytes.length,true);l.setUint32(22,bytes.length,true);l.setUint16(26,name.length,true);local.set(name,30);
-  const dir=new Uint8Array(46+name.length),d=new DataView(dir.buffer);
-  d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint16(8,0x0800,true);d.setUint16(14,33,true);d.setUint32(16,crc,true);d.setUint32(20,bytes.length,true);d.setUint32(24,bytes.length,true);d.setUint16(28,name.length,true);d.setUint32(42,offset,true);dir.set(name,46);
-  parts.push(local.buffer,bytes.slice().buffer as ArrayBuffer);central.push(dir.buffer);offset+=local.length+bytes.length;centralSize+=dir.length;
- }
- const end=new Uint8Array(22),e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,centralSize,true);e.setUint32(16,offset,true);
- return new Blob([...parts,...central,end.buffer],{type:'application/zip'});
-}
-function coverFilename(value:string){return value.normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'-').replace(/\s+/g,' ').trim().replace(/[. ]+$/,'').slice(0,120)||'Livro'}
-function imageExtension(bytes:Uint8Array){if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return 'jpg';if(bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71)return 'png';if(bytes[0]===82&&bytes[1]===73&&bytes[2]===70&&bytes[3]===70&&bytes[8]===87&&bytes[9]===69&&bytes[10]===66&&bytes[11]===80)return 'webp';return null}
-
 export default function Page(){
 const [data,setData]=useState<Snapshot>(demo),[uid,setUid]=useState('m0'),[real,setReal]=useState(false),[tab,setTab]=useState(0),[query,setQuery]=useState(''),[month,setMonth]=useState(1),[filter,setFilter]=useState(false),[open,setOpen]=useState(''),[modal,setModal]=useState(''),[name,setName]=useState(''),[title,setTitle]=useState(''),[author,setAuthor]=useState(''),[target,setTarget]=useState(''),[source,setSource]=useState(''),[file,setFile]=useState<File|null>(null),[code,setCode]=useState(''),[email,setEmail]=useState(''),[pass,setPass]=useState(''),[login,setLogin]=useState(false),[awaitingEmail,setAwaitingEmail]=useState(false),[needsInvite,setNeedsInvite]=useState(false),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[urls,setUrls]=useState<Record<string,string>>({}),[invite,setInvite]=useState(''),[removeAvatar,setRemoveAvatar]=useState(false);
 const [shelfFilter,setShelfFilter]=useState('all'),[mapSection,setMapSection]=useState('rank');
@@ -32,7 +12,6 @@ const [managed,setManaged]=useState<ManagedMember[]>([]);
 const activeUid=useRef<string|null>(null), restoringUid=useRef<string|null>(null), saving=useRef(false);
 const [photoProcessing,setPhotoProcessing]=useState(false);
 const [bookMenu,setBookMenu]=useState('');
-const [exporting,setExporting]=useState(false),[exportProgress,setExportProgress]=useState('');const exportLock=useRef(false);
 const [rating,setRating]=useState<number|null>(null),[heat,setHeat]=useState<number|null>(null),[favorite,setFavorite]=useState(false);
 type ReviewFields={rating?:number|null;heat?:number|null;favorite?:boolean};
 const reviewOf=(e:unknown)=>((e||{}) as ReviewFields);
@@ -60,40 +39,6 @@ useEffect(()=>{
 },[]);
 useEffect(()=>{if(!real)return;let live=true;const load=()=>Promise.all([...new Set([...data.photos.map(p=>p.path),...data.members.flatMap(m=>m.avatar?[m.avatar]:[])])].map(async path=>[path,await signed(path)] as const)).then(items=>{if(live)setUrls(Object.fromEntries(items.filter(x=>x[1]!==null)) as Record<string,string>)}).catch(()=>{if(live)setMessage('Não foi possível carregar algumas fotos.')});void load();const timer=setInterval(load,4*60*1000);return()=>{live=false;clearInterval(timer)}},[data,real]);
 useEffect(()=>{if(!real)return;let live=true,running=false;const check=async()=>{if(!live||running)return;running=true;try{const r=await backend().rpc('darling_access_state');if(!live||r.error)return;if(r.data==='revoked'){await clearRevoked();return}if(r.data!=='active')return;const s=await snapshot();if(!live)return;if(s.members.some(m=>m.id===uid))setData(old=>JSON.stringify(old)===JSON.stringify(s)?old:s);}catch{/* Preserve current state on a transient connection error. */}finally{running=false}};const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void check()},30000);const onVisible=()=>{if(document.visibilityState==='visible')void check()};document.addEventListener('visibilitychange',onVisible);window.addEventListener('focus',onVisible);return()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);window.removeEventListener('focus',onVisible)}},[real,uid]);
-async function exportMissingCovers(){
- if(!admin||exportLock.current)return;
- exportLock.current=true;setExporting(true);setExportProgress('Consultando as estantes…');
- try{
-  const fresh=await snapshot();if(!fresh.members.some(m=>m.id===uid&&m.role==='representante'))throw Error('Entre novamente como representante.');
-  const own=new Set(fresh.entries.filter(e=>e.member_id===uid).map(e=>e.book_id));
-  const visible=new Set(fresh.entries.map(e=>e.book_id));
-  const missing=fresh.books.filter(b=>visible.has(b.id)&&!own.has(b.id)).sort((a,b)=>a.title.localeCompare(b.title,'pt-BR'));
-  const files:{name:string;bytes:Uint8Array}[]=[],report:string[]=['Capas de livros da estante geral que não estão na sua estante.','Cada registro do catálogo é considerado separadamente; edições e traduções cadastradas separadamente podem aparecer.','As imagens são as capas já cadastradas pelas Darlings.',''];
-  const used=new Set<string>();let done=0,saved=0;
-  for(let i=0;i<missing.length;i+=4){
-   const group=missing.slice(i,i+4);
-   await Promise.all(group.map(async(b)=>{
-    let exported=false;const photos=fresh.photos.filter(p=>p.book_id===b.id);
-    for(const p of photos){
-     try{
-      const url=await signed(p.path);if(!url)continue;
-      const response=await fetch(url,{cache:'no-store'});if(!response.ok)continue;
-      const bytes=new Uint8Array(await response.arrayBuffer()),ext=imageExtension(bytes);if(!ext)continue;
-      const base=coverFilename(b.title)+' - '+coverFilename(b.author);let filename=base+'.'+ext,n=2;
-      while(used.has(filename.toLocaleLowerCase('pt-BR')))filename=base+' ('+n+++').'+ext;
-      used.add(filename.toLocaleLowerCase('pt-BR'));files.push({name:'Capas/'+filename,bytes});saved++;exported=true;break;
-     }catch{/* Try the next registered cover. */}
-    }
-    if(!exported)report.push((photos.length?'Não foi possível baixar: ':'Sem capa cadastrada: ')+b.title+' — '+b.author);
-    done++;setExportProgress('Capas: '+done+' / '+missing.length);
-   }));
-  }
-  report.unshift('Registros encontrados: '+missing.length+' | Capas exportadas: '+saved+' | Sem imagem exportada: '+(missing.length-saved),'');
-  files.sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));files.push({name:'LEIA-ME.txt',bytes:new TextEncoder().encode(report.join('\n'))});
-  const url=URL.createObjectURL(makeCoverZip(files));const link=document.createElement('a');link.href=url;link.download='Capas-fora-da-minha-estante.zip';document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),60000);
-  setExportProgress(saved+' capas preparadas. '+(missing.length-saved)+' sem imagem no ZIP (veja LEIA-ME.txt).');
- }catch(e){setExportProgress(e instanceof Error?e.message:'Não foi possível exportar. Tente novamente.')}finally{exportLock.current=false;setExporting(false)}
-}
 async function action(fn:()=>Promise<void>){setBusy(true);setMessage('');try{await fn()}catch(e){const raw=e instanceof Error?e.message:(e as {message?:string})?.message||'';setMessage(raw.includes('Invalid login credentials')?'E-mail ou senha incorretos. Se ainda não criou sua conta, escolha Primeiro acesso.':raw.includes('Email not confirmed')?'Confirme seu e-mail antes de entrar.':raw.includes('already registered')?'Já existe uma conta com esse e-mail. Escolha Já tenho conta.':raw||'Não foi possível concluir.')}finally{setBusy(false)}}
 async function loadManaged(){const r=await backend().rpc('darling_manage_members');if(r.error)throw r.error;setManaged((r.data||[]) as ManagedMember[])}
 async function openManaged(){if(!admin)return;setManaged([]);startModal('manage');await action(loadManaged)}
@@ -133,7 +78,6 @@ return <div className="shell"><header><div className="brand"><span>Darlings<i>�
 {message&&!modal&&<div role="status" className="message">{message}<button onClick={()=>setMessage('')} aria-label="Fechar">×</button></div>}
 {tab===0&&<section className="page-section personal"><div className="hero"><div><h1>Minha Estante</h1><p className="subtitle">Os livros da minha jornada literária.</p></div><Lantern/></div><Flourish/>
 <div className="profile-row"><button type="button" className="profile" onClick={()=>startModal(real?'profile':'join')} aria-label="Editar perfil"><span className="avatar">{me?.avatar&&urls[me.avatar]?<img src={urls[me.avatar]} alt=""/>:me?.name.slice(0,2).toUpperCase()}</span><span className="profile-name">{real?'Estante de '+me?.name.split(' ')[0]:'Estante de exemplo'}<small>Editar perfil</small></span></button><button className="primary add-book" onClick={()=>startModal(real?'add':'join')}>＋ Adicionar livro</button></div>
-{admin&&<div style={{margin:'10px 0 16px'}}><button type="button" className="outline small" disabled={exporting||busy} onClick={()=>void exportMissingCovers()}>{exporting?'Preparando ZIP…':'↓ Baixar capas de livros fora da minha estante'}</button>{exportProgress&&<p role="status" className="muted" style={{fontSize:12}}>{exportProgress}</p>}</div>}
 {mine.filter(e=>e.status!=='lido').map(e=>{const b=data.books.find(b=>b.id===e.book_id);return b?bookrow(b,<><span className="status">{e.status==='lendo'?'Em leitura':'Na estante'}</span><div className="actions reading-actions">{e.status==='pendente'?<button disabled={busy} className="outline small" onClick={()=>mutate('status',{book:b.id,status:'lendo'})}><Symbol kind={0}/> Comecei</button>:<button disabled={busy} className="outline small" onClick={()=>mutate('status',{book:b.id,status:'pendente'})}>Voltar à estante</button>}<button disabled={busy} className="primary small" onClick={()=>openReview(b,'finish')}>✓ Terminei</button></div></>,undefined,true):null})}
 {!mine.some(e=>e.status!=='lido')&&<div className="empty"><Symbol kind={0}/><p>Sua estante está esperando a próxima história.</p></div>}
 <div className="completed-heading"><Flourish/><h2>Histórias concluídas</h2><p className="subtitle">Livros que já finalizei.</p></div>
